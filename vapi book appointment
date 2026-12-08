@@ -1,0 +1,151 @@
+  {
+  "name": "Vapi – Book Appointment",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "vapi-book-appointment",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ],
+      "id": "ca1505fa-8587-4987-b1ac-c3131cd661a4",
+      "name": "Webhook",
+      "webhookId": "e0e71066-b3e3-4131-80a7-bf0fe083bc7b"
+    },
+    {
+      "parameters": {
+        "jsCode": "const msg = $json.body.message;\nconst call = msg.toolCallList[0];\nlet args = call.function.arguments;\nif (typeof args === 'string') args = JSON.parse(args);\n\nconst zone = 'Europe/London';\nconst start = DateTime.fromFormat(`${args.date} ${args.time}`, 'yyyy-MM-dd H:mm', { zone });\nconst end = start.plus({ hours: 2 });\n\n// Use the number the caller gave, or their caller ID if they didn't give one\nconst rawPhone = args.phone || msg.call?.customer?.number || '';\n// Last 10 digits, so \"07700 900123\" and \"+447700900123\" match later\nconst phoneKey = rawPhone.replace(/\\D/g, '').slice(-10);\n\nreturn [{\n  json: {\n    toolCallId: call.id,\n    name: args.customer_name || 'Customer',\n    phone: rawPhone,\n    phoneKey,\n    postcode: args.postcode || '',\n    address: args.address || '',\n    issue: args.issue || '',\n    start: start.toISO(),\n    end: end.toISO(),\n    pretty: `${start.toFormat('cccc d LLLL')} between ${start.toFormat('HH:mm')} and ${end.toFormat('HH:mm')}`,\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "id": "f2e36130-addd-40ed-8f8a-f127dc9ad2f7",
+      "name": "Extract"
+    },
+    {
+      "parameters": {
+        "calendar": {
+          "__rl": true,
+          "value": "475de27b332d9559aa00ef0df722bc89354838e2b953489175d3d89e4e2cd6f2@group.calendar.google.com",
+          "mode": "list",
+          "cachedResultName": "Plumbing Jobs – Demo"
+        },
+        "start": "={{ $json.start }}",
+        "end": "={{ $json.end }}",
+        "additionalFields": {
+          "description": "=Customer: {{ $json.name }} Phone: {{ $json.phone }} PhoneKey: {{ $json.phoneKey }} Address: {{ $json.address }} Postcode: {{ $json.postcode }} Issue: {{ $json.issue }} Booked by: AI receptionist",
+          "summary": "=Plumbing – {{ $json.name }} – {{ $json.postcode }}"
+        }
+      },
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.4,
+      "position": [
+        448,
+        0
+      ],
+      "id": "ecef6f86-2767-4d80-b827-c9c35caac2b1",
+      "name": "Create an event",
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "0KbP1Xdw8onPpWWY",
+          "name": "Google Calendar account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $('Extract').first().json;\n\nreturn [{\n  json: {\n    results: [{\n      toolCallId: d.toolCallId,\n      result: `Booking confirmed for ${d.name} on ${d.pretty}. The engineer will arrive within that window.`\n    }]\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        0
+      ],
+      "id": "3f10fb1f-ee3c-4fa7-97bf-67506ff97f27",
+      "name": "Confirm"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        768,
+        0
+      ],
+      "id": "cb4b0332-eecb-4c01-bfff-d97e039e66b7",
+      "name": "Respond to Webhook"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Extract",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract": {
+      "main": [
+        [
+          {
+            "node": "Create an event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create an event": {
+      "main": [
+        [
+          {
+            "node": "Confirm",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Confirm": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "68b9f35f-a7b2-40e5-a682-f54f3049ac01",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "7ed29607207988c903c0b430e578fca9df3620c3f37cc2d953b5cb349cb8be88"
+  },
+  "nodeGroups": [],
+  "id": "aSkDAscW8x2yhyV6",
+  "tags": []
+}
