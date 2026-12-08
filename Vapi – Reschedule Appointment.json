@@ -1,0 +1,281 @@
+{
+  "name": "Vapi – Reschedule Appointment",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "vapi-reschedule-appointment",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ],
+      "id": "85e1120c-00f3-42da-a561-6845c6b8b187",
+      "name": "Webhook",
+      "webhookId": "4b0b2a1e-2724-4f1a-86aa-7a70b70168d5"
+    },
+    {
+      "parameters": {
+        "jsCode": "const msg = $json.body.message;\nconst call = msg.toolCallList[0];\nlet args = call.function.arguments;\nif (typeof args === 'string') args = JSON.parse(args);\n\nconst zone = 'Europe/London';\nconst rawPhone = args.phone || msg.call?.customer?.number || '';\nconst phoneKey = rawPhone.replace(/\\D/g, '').slice(-10);\nconst now = DateTime.now().setZone(zone);\n\nlet newStart = null, newEnd = null, newPretty = '';\nif (args.new_date && args.new_time) {\n  const s = DateTime.fromFormat(`${args.new_date} ${args.new_time}`, 'yyyy-MM-dd H:mm', { zone });\n  const e = s.plus({ hours: 2 });\n  newStart = s.toISO();\n  newEnd = e.toISO();\n  newPretty = `${s.toFormat('cccc d LLLL')} between ${s.toFormat('HH:mm')} and ${e.toFormat('HH:mm')}`;\n}\n\nreturn [{\n  json: {\n    toolCallId: call.id,\n    phoneKey,\n    searchFrom: now.toISO(),\n    searchTo: now.plus({ days: 90 }).toISO(),\n    newStart, newEnd, newPretty,\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "id": "628f1c7d-e13b-4474-8783-2d92540ea961",
+      "name": "Extract"
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "calendar": {
+          "__rl": true,
+          "value": "475de27b332d9559aa00ef0df722bc89354838e2b953489175d3d89e4e2cd6f2@group.calendar.google.com",
+          "mode": "list",
+          "cachedResultName": "Plumbing Jobs – Demo"
+        },
+        "returnAll": true,
+        "timeMin": "={{ $json.searchFrom }}",
+        "timeMax": "={{ $json.searchTo }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.4,
+      "position": [
+        448,
+        0
+      ],
+      "id": "69e4ed53-a95e-400c-a261-80adb1a019a1",
+      "name": "Get many events",
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "0KbP1Xdw8onPpWWY",
+          "name": "Google Calendar account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const x = $('Extract').first().json;\nconst zone = 'Europe/London';\n\nconst matches = $input.all()\n  .map(i => i.json)\n  .filter(e => e.id && x.phoneKey && (e.description || '').includes(x.phoneKey))\n  .sort((a, b) => (a.start.dateTime || '').localeCompare(b.start.dateTime || ''));\n\nif (matches.length === 0) {\n  return [{\n    json: {\n      found: false,\n      results: [{\n        toolCallId: x.toolCallId,\n        result: 'No upcoming booking found for that phone number. Ask the caller to confirm the number they booked with.'\n      }]\n    }\n  }];\n}\n\nconst ev = matches[0];\nconst s = DateTime.fromISO(ev.start.dateTime, { zone });\nconst e = DateTime.fromISO(ev.end.dateTime, { zone });\n\nreturn [{\n  json: {\n    found: true,\n    eventId: ev.id,\n    pretty: `${s.toFormat('cccc d LLLL')} between ${s.toFormat('HH:mm')} and ${e.toFormat('HH:mm')}`,\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        0
+      ],
+      "id": "51e1995f-bce7-45d1-9d83-df8cd621314a",
+      "name": "Find"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "9b425a24-7a7d-4ba5-ac44-425776a5c73a",
+              "leftValue": "={{ $json.found }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        768,
+        0
+      ],
+      "id": "8f5bebf2-a2a3-4e30-a1e6-9b04e7e74072",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "calendar": {
+          "__rl": true,
+          "value": "475de27b332d9559aa00ef0df722bc89354838e2b953489175d3d89e4e2cd6f2@group.calendar.google.com",
+          "mode": "list",
+          "cachedResultName": "Plumbing Jobs – Demo"
+        },
+        "eventId": "={{ $json.eventId }}",
+        "updateFields": {
+          "end": "={{ $('Extract').first().json.newEnd }}",
+          "start": "={{ $('Extract').first().json.newStart }}"
+        }
+      },
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.4,
+      "position": [
+        992,
+        -96
+      ],
+      "id": "8a72316d-eb31-4628-97c6-dab524b8a8e2",
+      "name": "Update an event",
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "0KbP1Xdw8onPpWWY",
+          "name": "Google Calendar account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const x = $('Extract').first().json;\nconst f = $('Find').first().json;\n\nreturn [{\n  json: {\n    results: [{\n      toolCallId: x.toolCallId,\n      result: `Rescheduled. The booking on ${f.pretty} has been moved to ${x.newPretty}.`\n    }]\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        -96
+      ],
+      "id": "a9ca8652-7d7c-4d63-92a8-4071e8ed9430",
+      "name": "Done"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1344,
+        -96
+      ],
+      "id": "a3b08fbc-ef64-4ebf-9425-07d5011d0fbe",
+      "name": "Respond to Webhook"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        992,
+        96
+      ],
+      "id": "25abc536-4071-4c49-9338-dc934c6f3ac5",
+      "name": "Respond to Webhook1"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Extract",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract": {
+      "main": [
+        [
+          {
+            "node": "Get many events",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get many events": {
+      "main": [
+        [
+          {
+            "node": "Find",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Update an event",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond to Webhook1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update an event": {
+      "main": [
+        [
+          {
+            "node": "Done",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Done": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "cfe9c5b9-8736-4139-b84f-dee5bf659736",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "7ed29607207988c903c0b430e578fca9df3620c3f37cc2d953b5cb349cb8be88"
+  },
+  "nodeGroups": [],
+  "id": "rH8cpx31vJ5dyK5u",
+  "tags": []
+}

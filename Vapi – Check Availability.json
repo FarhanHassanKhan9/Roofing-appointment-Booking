@@ -1,0 +1,153 @@
+{
+  "name": "Vapi – Check Availability",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "vapi-check-availability",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ],
+      "id": "5f1b8612-3aac-4e72-b956-20b97e601008",
+      "name": "Webhook",
+      "webhookId": "0ae46e7b-f24b-42d8-83d0-a1a06762a460"
+    },
+    {
+      "parameters": {
+        "jsCode": "const msg = $json.body.message;\nconst call = msg.toolCallList[0];\nlet args = call.function.arguments;\nif (typeof args === 'string') args = JSON.parse(args);\n\nconst zone = 'Europe/London';\nconst day = DateTime.fromISO(args.date, { zone });\n\nreturn [{\n  json: {\n    toolCallId: call.id,\n    date: args.date,\n    dayStart: day.startOf('day').toISO(),\n    dayEnd: day.endOf('day').toISO(),\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "id": "9fbfc899-d99f-4ae8-a47b-4b746323db01",
+      "name": "Extract"
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "calendar": {
+          "__rl": true,
+          "value": "475de27b332d9559aa00ef0df722bc89354838e2b953489175d3d89e4e2cd6f2@group.calendar.google.com",
+          "mode": "list",
+          "cachedResultName": "Plumbing Jobs – Demo"
+        },
+        "returnAll": true,
+        "timeMin": "={{ $('Extract').item.json.dayStart }}",
+        "timeMax": "={{ $('Extract').item.json.dayEnd }}",
+        "options": {
+          "recurringEventHandling": "expand"
+        }
+      },
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.4,
+      "position": [
+        448,
+        0
+      ],
+      "id": "54c41fe1-ae2a-45a0-a801-148a0cb7a96f",
+      "name": "Get many events",
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "0KbP1Xdw8onPpWWY",
+          "name": "Google Calendar account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const { toolCallId, date } = $('Extract').first().json;\nconst zone = 'Europe/London';\nconst events = $input.all().map(i => i.json).filter(e => e.id);\n\nconst day = DateTime.fromISO(date, { zone });\nif (day.weekday === 7) {\n  return [{ json: { results: [{ toolCallId, result: `We don't book on Sundays. Please offer another day.` }] } }];\n}\n\nconst free = [];\nfor (let h = 8; h < 18; h += 2) {\n  const s = day.set({ hour: h, minute: 0 });\n  const e = s.plus({ hours: 2 });\n  const clash = events.some(ev => {\n    const es = DateTime.fromISO(ev.start.dateTime || ev.start.date, { zone });\n    const ee = DateTime.fromISO(ev.end.dateTime || ev.end.date, { zone });\n    return es < e && ee > s;\n  });\n  if (!clash && s > DateTime.now().setZone(zone)) free.push(s.toFormat('HH:mm'));\n}\n\nconst result = free.length\n  ? `Available arrival windows on ${day.toFormat('cccc d LLLL')}: ${free.map(t => `${t} to ${DateTime.fromFormat(t,'HH:mm').plus({hours:2}).toFormat('HH:mm')}`).join(', ')}.`\n  : `No availability on ${day.toFormat('cccc d LLLL')}. Offer the next day.`;\n\nreturn [{ json: { results: [{ toolCallId, result }] } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        0
+      ],
+      "id": "4a3b8c37-495b-4b1d-8ca2-81f307325c8e",
+      "name": "Slots"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        816,
+        0
+      ],
+      "id": "500dc9d3-804f-4a10-801d-7f5dbd720493",
+      "name": "Respond to Webhook"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Extract",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract": {
+      "main": [
+        [
+          {
+            "node": "Get many events",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get many events": {
+      "main": [
+        [
+          {
+            "node": "Slots",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Slots": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "19431fba-57e2-492e-8364-6f6ecb4f0819",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "7ed29607207988c903c0b430e578fca9df3620c3f37cc2d953b5cb349cb8be88"
+  },
+  "nodeGroups": [],
+  "id": "nFZQPg4yTSb4fRy3",
+  "tags": []
+}

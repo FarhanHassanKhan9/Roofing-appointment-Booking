@@ -1,0 +1,278 @@
+{
+  "name": "Vapi – Cancel Appointment",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "vapi-cancel-appointment",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ],
+      "id": "21e554e6-c3e6-434c-a452-796e6e56ed72",
+      "name": "Webhook",
+      "webhookId": "8c97bed3-02dc-45ae-9a88-f55118b27825"
+    },
+    {
+      "parameters": {
+        "jsCode": "const msg = $json.body.message;\nconst call = msg.toolCallList[0];\nlet args = call.function.arguments;\nif (typeof args === 'string') args = JSON.parse(args);\n\nconst zone = 'Europe/London';\nconst rawPhone = args.phone || msg.call?.customer?.number || '';\nconst phoneKey = rawPhone.replace(/\\D/g, '').slice(-10);\nconst now = DateTime.now().setZone(zone);\n\nlet newStart = null, newEnd = null, newPretty = '';\nif (args.new_date && args.new_time) {\n  const s = DateTime.fromFormat(`${args.new_date} ${args.new_time}`, 'yyyy-MM-dd H:mm', { zone });\n  const e = s.plus({ hours: 2 });\n  newStart = s.toISO();\n  newEnd = e.toISO();\n  newPretty = `${s.toFormat('cccc d LLLL')} between ${s.toFormat('HH:mm')} and ${e.toFormat('HH:mm')}`;\n}\n\nreturn [{\n  json: {\n    toolCallId: call.id,\n    phoneKey,\n    searchFrom: now.toISO(),\n    searchTo: now.plus({ days: 90 }).toISO(),\n    newStart, newEnd, newPretty,\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "id": "5d2382dc-c437-48eb-ad89-48dfb4b0a240",
+      "name": "Extract"
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "calendar": {
+          "__rl": true,
+          "value": "475de27b332d9559aa00ef0df722bc89354838e2b953489175d3d89e4e2cd6f2@group.calendar.google.com",
+          "mode": "list",
+          "cachedResultName": "Plumbing Jobs – Demo"
+        },
+        "returnAll": true,
+        "timeMin": "={{ $json.searchFrom }}",
+        "timeMax": "={{ $json.searchTo }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.4,
+      "position": [
+        448,
+        0
+      ],
+      "id": "325560ac-b513-43f6-aa35-649a9ed5e788",
+      "name": "Get many events",
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "0KbP1Xdw8onPpWWY",
+          "name": "Google Calendar account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const x = $('Extract').first().json;\nconst zone = 'Europe/London';\n\nconst matches = $input.all()\n  .map(i => i.json)\n  .filter(e => e.id && x.phoneKey && (e.description || '').includes(x.phoneKey))\n  .sort((a, b) => (a.start.dateTime || '').localeCompare(b.start.dateTime || ''));\n\nif (matches.length === 0) {\n  return [{\n    json: {\n      found: false,\n      results: [{\n        toolCallId: x.toolCallId,\n        result: 'No upcoming booking found for that phone number. Ask the caller to confirm the number they booked with.'\n      }]\n    }\n  }];\n}\n\nconst ev = matches[0];\nconst s = DateTime.fromISO(ev.start.dateTime, { zone });\nconst e = DateTime.fromISO(ev.end.dateTime, { zone });\n\nreturn [{\n  json: {\n    found: true,\n    eventId: ev.id,\n    pretty: `${s.toFormat('cccc d LLLL')} between ${s.toFormat('HH:mm')} and ${e.toFormat('HH:mm')}`,\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        0
+      ],
+      "id": "2941f9ba-eb7e-4cf3-9f59-c1f617be8928",
+      "name": "Find"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "9b425a24-7a7d-4ba5-ac44-425776a5c73a",
+              "leftValue": "={{ $json.found }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        768,
+        0
+      ],
+      "id": "8b0094bb-4abc-48fe-8d01-877253378a77",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "jsCode": "const x = $('Extract').first().json;\nconst f = $('Find').first().json;\n\nreturn [{\n  json: {\n    results: [{\n      toolCallId: x.toolCallId,\n      result: `Cancelled. The booking on ${f.pretty} has been cancelled.`\n    }]\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        -96
+      ],
+      "id": "0ddda2c0-62c0-4896-92f6-0a9b19de7aa1",
+      "name": "Done"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1344,
+        -96
+      ],
+      "id": "a07ef2a3-3b15-406a-bc7d-2fd78cd8f7c4",
+      "name": "Respond to Webhook"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        992,
+        96
+      ],
+      "id": "dbb186bb-a62c-419f-a12c-1ef85d725c2c",
+      "name": "Respond to Webhook1"
+    },
+    {
+      "parameters": {
+        "operation": "delete",
+        "calendar": {
+          "__rl": true,
+          "value": "475de27b332d9559aa00ef0df722bc89354838e2b953489175d3d89e4e2cd6f2@group.calendar.google.com",
+          "mode": "list",
+          "cachedResultName": "Plumbing Jobs – Demo"
+        },
+        "eventId": "={{ $json.eventId }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.4,
+      "position": [
+        944,
+        -192
+      ],
+      "id": "2bf14856-5e7d-43ea-bac7-03a42787c080",
+      "name": "Delete an event",
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "0KbP1Xdw8onPpWWY",
+          "name": "Google Calendar account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Extract",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract": {
+      "main": [
+        [
+          {
+            "node": "Get many events",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get many events": {
+      "main": [
+        [
+          {
+            "node": "Find",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Delete an event",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond to Webhook1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Done": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delete an event": {
+      "main": [
+        [
+          {
+            "node": "Done",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "84453cd3-2daa-4224-9f81-bd37dbaf11b2",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "7ed29607207988c903c0b430e578fca9df3620c3f37cc2d953b5cb349cb8be88"
+  },
+  "nodeGroups": [],
+  "id": "1jB8VBSyrEkbvqAJ",
+  "tags": []
+}
